@@ -59,7 +59,7 @@ impl From<InputNoteRecord> for Order {
 pub fn match_orders(incoming_order: Order, existing_order: Order) -> Result<Order, OrderError> {
     // Orders match if:
     // - They have inversed source and target assets
-    // - Exisiting order price is lower than incoming order price
+    // - Existing order price is compatible with the incoming order limit
 
     // assets do not match
     if !(existing_order.source_asset.faucet_id() == incoming_order.target_asset.faucet_id()
@@ -69,7 +69,7 @@ pub fn match_orders(incoming_order: Order, existing_order: Order) -> Result<Orde
     }
 
     // existing order price is too high
-    if existing_order.price() > incoming_order.price() {
+    if existing_order_exceeds_incoming_limit(incoming_order, existing_order) {
         return Err(OrderError::PriceTooHigh(
             incoming_order.price() as u64,
             existing_order.price() as u64,
@@ -77,6 +77,16 @@ pub fn match_orders(incoming_order: Order, existing_order: Order) -> Result<Orde
     }
 
     Ok(existing_order)
+}
+
+fn existing_order_exceeds_incoming_limit(incoming_order: Order, existing_order: Order) -> bool {
+    let incoming_source_amount = incoming_order.source_asset.unwrap_fungible().amount() as u128;
+    let incoming_target_amount = incoming_order.target_asset.unwrap_fungible().amount() as u128;
+    let existing_source_amount = existing_order.source_asset.unwrap_fungible().amount() as u128;
+    let existing_target_amount = existing_order.target_asset.unwrap_fungible().amount() as u128;
+
+    existing_target_amount * incoming_target_amount
+        > incoming_source_amount * existing_source_amount
 }
 
 pub fn sort_orders(mut orders: Vec<Order>) -> Vec<Order> {
@@ -146,7 +156,7 @@ mod tests {
             Asset::Fungible(FungibleAsset::new(target_faucet_id, new_target_amount).unwrap());
         let order3 = Order::new(Some(note_id), new_target_asset, new_source_asset);
 
-        // Partial swap
+        // Partial swap with a price above the incoming order limit
         let new_source_amount = 10;
         let new_target_amount = 5;
         let new_source_asset =
@@ -155,7 +165,16 @@ mod tests {
             Asset::Fungible(FungibleAsset::new(target_faucet_id, new_target_amount).unwrap());
         let order4 = Order::new(Some(note_id), new_target_asset, new_source_asset);
 
-        let orders = vec![order1, order2, order3, order4];
+        // Partial swap within the incoming order limit
+        let new_source_amount = 2;
+        let new_target_amount = 5;
+        let new_source_asset =
+            Asset::Fungible(FungibleAsset::new(source_faucet_id, new_source_amount).unwrap());
+        let new_target_asset =
+            Asset::Fungible(FungibleAsset::new(target_faucet_id, new_target_amount).unwrap());
+        let order5 = Order::new(Some(note_id), new_target_asset, new_source_asset);
+
+        let orders = vec![order1, order2, order3, order4, order5];
 
         (order, orders)
     }
@@ -170,7 +189,11 @@ mod tests {
                 incoming_order.price() as u64,
                 existing_orders[2].price() as u64,
             )),
-            Ok(existing_orders[3]),
+            Err(OrderError::PriceTooHigh(
+                incoming_order.price() as u64,
+                existing_orders[3].price() as u64,
+            )),
+            Ok(existing_orders[4]),
         ];
 
         for (existing_order, expected_result) in existing_orders.into_iter().zip(expected_results) {
