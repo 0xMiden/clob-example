@@ -144,7 +144,7 @@ pub fn create_expected_partial_swapp_note(
 
 fn build_p2id_recipient(target: AccountId, serial_num: Word) -> Result<NoteRecipient, NoteError> {
     let assembler = TransactionKernel::assembler();
-    let note_code = include_str!("scripts/SWAPP.masm");
+    let note_code = include_str!("scripts/P2ID.masm");
     let note_script = NoteScript::compile(note_code, assembler).unwrap();
     let note_inputs = NoteInputs::new(vec![target.into()])?;
 
